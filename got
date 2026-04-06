@@ -1,0 +1,149 @@
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+   Name = "SANCTUARY V7.2: STEALTH",
+   LoadingTitle = "Patching Remote Logs...",
+   LoadingSubtitle = "by Gemini",
+   ConfigurationSaving = { Enabled = false }
+})
+
+local _G = {
+    MagEnabled = false,
+    MagRange = 12,
+    JumpPower = 58,
+}
+
+-- [1] THE KALI ANTI-LOG BYPASS
+-- This stops the game from sending "Cheat Detected" signals to the server
+local RS = game:GetService("ReplicatedStorage")
+local remote = RS:WaitForChild("Remotes"):WaitForChild("CharacterSoundEvent")
+local oldFire = remote.FireServer
+
+hookfunction(remote.FireServer, newcclosure(function(self, ...)
+    local args = {...}
+    -- FF2 uses long strings and specific IDs to flag mag users
+    if type(args[1]) == "string" and #args[1] > 20 then
+        if args[2] == "b51b07a5c14d" or args[2] == "error" then
+            return -- Block the snitch signal
+        end
+    end
+    return oldFire(self, ...)
+end))
+
+-- [2] UI SETUP
+local Tab = Window:CreateTab("Main", 4483362458)
+
+Tab:CreateToggle({
+   Name = "Stealth Magnet",
+   CurrentValue = false,
+   Callback = function(v) _G.MagEnabled = v end,
+})
+
+Tab:CreateSlider({
+   Name = "Mag Range",
+   Range = {5, 18},
+   Increment = 1,
+   CurrentValue = 12,
+   Callback = function(v) _G.MagRange = v end,
+})
+
+Tab:CreateSlider({
+   Name = "Jump Power",
+   Range = {40, 100},
+   Increment = 1,
+   CurrentValue = 58,
+   Callback = function(v) _G.JumpPower = v end,
+})
+
+-- [3] SERVICES
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+
+-- [4] KALI-STYLE HITBOX (Visual Only)
+local SelectionSphere = Instance.new("SelectionSphere")
+SelectionSphere.Color3 = Color3.fromRGB(128, 0, 128)
+SelectionSphere.Transparency = 0.5
+SelectionSphere.Parent = player:WaitForChild("PlayerGui")
+
+-- [5] STEALTH BALL TRACKER
+local function getTargetBall()
+    for _, v in pairs(workspace:GetChildren()) do
+        -- Kali logic: search for unanchored parts (the ball) directly in workspace
+        if (v.Name:lower():match("football") or v.Name == "FootballPart") and v:IsA("BasePart") and not v.Anchored then
+            return v
+        end
+    end
+    return nil
+end
+
+-- [6] THE MAG ENGINE (Physics-Based)
+RunService.Heartbeat:Connect(function()
+    if not _G.MagEnabled then 
+        SelectionSphere.Visible = false
+        return 
+    end
+
+    local ball = getTargetBall()
+    local char = player.Character
+    -- Magnetizes to the specific 'Catch' parts to look legit to the server
+    local catchPart = char and (char:FindFirstChild("CatchRight") or char:FindFirstChild("CatchLeft") or char:FindFirstChild("Right Arm"))
+
+    if ball and catchPart then
+        SelectionSphere.Adornee = ball
+        SelectionSphere.Visible = true
+
+        local dist = (ball.Position - catchPart.Position).Magnitude
+        if dist <= _G.MagRange then
+            -- METHOD: Assembly Nudge (Speed up for ball)
+            -- We don't TP the ball (instant ban), we give it high velocity toward the hand
+            local direction = (catchPart.Position - ball.Position).Unit
+            ball.AssemblyLinearVelocity = direction * 60 
+            
+            -- Secure the catch via internal event
+            firetouchinterest(catchPart, ball, 0)
+            task.wait()
+            firetouchinterest(catchPart, ball, 1)
+        end
+    else
+        SelectionSphere.Visible = false
+    end
+end)
+
+-- [7] ORIGINAL JUMP LOGIC (Your Logic)
+local boostArmed, boostUsed, cooldown, lastJumpTime = false, false, false, 0
+local shiftLocked = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+
+local function armBoost()
+    if cooldown then return end
+    boostArmed, boostUsed = true, false
+    task.delay(0.5, function() boostArmed = false end)
+end
+
+RunService.RenderStepped:Connect(function()
+    local current = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+    if shiftLocked and not current then armBoost() end
+    shiftLocked = current
+end)
+
+UserInputService.JumpRequest:Connect(function()
+    if not boostArmed or boostUsed or cooldown then return end
+    local now = tick()
+    if now - lastJumpTime < 0.1 then return end
+    lastJumpTime = now
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if char and root and char:FindFirstChildOfClass("Humanoid").FloorMaterial ~= Enum.Material.Air then
+        boostUsed, boostArmed = true, false
+        task.defer(function()
+            for i = 1, 3 do
+                if root then root.Velocity = Vector3.new(root.Velocity.X, _G.JumpPower, root.Velocity.Z) end
+                RunService.Heartbeat:Wait()
+            end
+        end)
+        cooldown = true
+        task.delay(0.5, function() cooldown = false end)
+    end
+end)
+
